@@ -12,16 +12,6 @@ enum class KeyEnvironment(val displayName: String, val shortBadge: String) {
 }
 
 @Serializable
-enum class KeyValidationStatus(val label: String) {
-  UNTESTED("Not Checked"),
-  WORKING("Working"),
-  INVALID("Invalid"),
-  RATE_LIMITED("Rate Limited"),
-  ERROR("Check Failed"),
-  UNSUPPORTED("Unsupported"),
-}
-
-@Serializable
 data class ApiKeyEntry(
   val id: String = UUID.randomUUID().toString(),
   val serviceName: String,
@@ -35,9 +25,6 @@ data class ApiKeyEntry(
   val createdAtMillis: Long = System.currentTimeMillis(),
   val updatedAtMillis: Long = System.currentTimeMillis(),
   val lastCopiedAtMillis: Long? = null,
-  val lastValidationStatus: KeyValidationStatus = KeyValidationStatus.UNTESTED,
-  val lastValidationMessage: String = "",
-  val lastCheckedAtMillis: Long? = null,
 ) {
   companion object {
     val DEFAULT_CATEGORIES = listOf("AI & ML", "Cloud", "Payments", "DevTools", "Database", "Other")

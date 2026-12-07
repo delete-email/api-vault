@@ -11,17 +11,11 @@ import com.apikeyvault.app.data.VaultRepository
 import com.apikeyvault.app.data.VaultState
 import com.apikeyvault.app.model.ApiKeyEntry
 import com.apikeyvault.app.model.KeyEnvironment
-import com.apikeyvault.app.model.KeyValidationStatus
 import com.apikeyvault.app.model.ThemeMode
 import com.apikeyvault.app.model.VaultSettings
-import com.apikeyvault.app.network.ApiKeyValidator
 import com.apikeyvault.app.network.AppUpdateChecker
 import com.apikeyvault.app.network.AppUpdateInfo
-import com.apikeyvault.app.network.KeyValidationResult
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,8 +39,6 @@ data class VaultUiState(
   val selectedEnvironment: KeyEnvironment? = null,
   val selectedCategory: String? = null,
   val revealedIds: Set<String> = emptySet(),
-  val checkingIds: Set<String> = emptySet(),
-  val isCheckingAll: Boolean = false,
   val lastCopiedId: String? = null,
   val availableUpdate: AppUpdateInfo? = null,
   val isUpdateDismissed: Boolean = false,
@@ -69,8 +61,6 @@ private data class VaultFilterState(
   val selectedEnvironment: KeyEnvironment? = null,
   val selectedCategory: String? = null,
   val revealedIds: Set<String> = emptySet(),
-  val checkingIds: Set<String> = emptySet(),
-  val isCheckingAll: Boolean = false,
   val lastCopiedId: String? = null,
   val availableUpdate: AppUpdateInfo? = null,
   val isUpdateDismissed: Boolean = false,
@@ -79,7 +69,6 @@ private data class VaultFilterState(
 
 class VaultViewModel(
   private val repository: VaultRepository,
-  private val validator: ApiKeyValidator = ApiKeyValidator(),
   private val updateChecker: AppUpdateChecker = AppUpdateChecker(),
   private val currentAppVersion: String = "1.0.0",
 ) : ViewModel() {
@@ -119,8 +108,6 @@ class VaultViewModel(
         selectedEnvironment = filters.selectedEnvironment,
         selectedCategory = filters.selectedCategory,
         revealedIds = if (effectiveLocked) emptySet() else filters.revealedIds,
-        checkingIds = filters.checkingIds,
-        isCheckingAll = filters.isCheckingAll,
         lastCopiedId = filters.lastCopiedId,
         availableUpdate = if (filters.isUpdateDismissed) null else filters.availableUpdate,
         settings = repoState.settings,
@@ -207,54 +194,6 @@ class VaultViewModel(
 
   fun copyPlainValue(label: String, value: String) {
     _events.tryEmit(VaultEvent.CopyToClipboard(label, value, 0))
-  }
-
-  suspend fun validateDraftKey(
-    serviceName: String,
-    apiKey: String,
-    endpointOrBaseUrl: String = "",
-  ): KeyValidationResult = validator.validate(serviceName, apiKey, endpointOrBaseUrl)
-
-  fun checkEntry(entry: ApiKeyEntry) {
-    if (entry.id in filterState.value.checkingIds) return
-    viewModelScope.launch {
-      filterState.update { it.copy(checkingIds = it.checkingIds + entry.id) }
-      try {
-        val result = validator.validate(entry)
-        repository.updateValidationResults(mapOf(entry.id to result))
-        _events.emit(VaultEvent.ShowMessage("${entry.serviceName}: ${result.status.label}"))
-      } finally {
-        filterState.update { it.copy(checkingIds = it.checkingIds - entry.id) }
-      }
-    }
-  }
-
-  fun checkAllEntries() {
-    val targets = repository.state.value.entries
-    if (targets.isEmpty() || filterState.value.isCheckingAll) return
-    viewModelScope.launch {
-      val ids = targets.map { it.id }.toSet()
-      filterState.update { it.copy(isCheckingAll = true, checkingIds = it.checkingIds + ids) }
-      try {
-        val pairs = coroutineScope {
-          targets.map { entry ->
-            async {
-              val res = validator.validate(entry)
-              filterState.update { it.copy(checkingIds = it.checkingIds - entry.id) }
-              entry.id to res
-            }
-          }.awaitAll()
-        }
-        val resultMap = pairs.toMap()
-        repository.updateValidationResults(resultMap)
-        val workingCount = pairs.count { it.second.status == KeyValidationStatus.WORKING }
-        val invalidCount = pairs.count { it.second.status == KeyValidationStatus.INVALID }
-        val summary = "Checked ${pairs.size}: $workingCount working, $invalidCount invalid"
-        _events.emit(VaultEvent.ShowMessage(summary))
-      } finally {
-        filterState.update { it.copy(isCheckingAll = false, checkingIds = it.checkingIds - ids) }
-      }
-    }
   }
 
   private fun startClipboardAutoClear(seconds: Int) {

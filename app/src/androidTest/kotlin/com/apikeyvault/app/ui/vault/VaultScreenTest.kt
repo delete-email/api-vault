@@ -49,7 +49,12 @@ class VaultScreenTest {
 
     composeTestRule.onNodeWithText("OpenAI").assertExists()
     composeTestRule.onNodeWithText("sk-p••••••••abcd").assertExists()
-    composeTestRule.onNodeWithText("Check All").assertExists()
+    composeTestRule.onNodeWithContentDescription("Reveal key").assertExists()
+    composeTestRule.onNodeWithContentDescription("Copy key").assertExists()
+    composeTestRule.onNodeWithText("Check All").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Check").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Edit").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Delete").assertDoesNotExist()
     composeTestRule.onNodeWithContentDescription("API Vault Logo").assertExists()
     composeTestRule.onNodeWithContentDescription("Switch to Dark Mode").assertExists()
     composeTestRule.onNodeWithContentDescription("Security & Backup").assertExists()
