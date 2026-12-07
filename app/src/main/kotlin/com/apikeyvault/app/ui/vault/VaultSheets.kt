@@ -1,11 +1,14 @@
 package com.apikeyvault.app.ui.vault
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.layout.offset
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -696,6 +704,11 @@ fun SettingsAndBackupSheet(
   var showDeveloperDialog by remember { mutableStateOf(false) }
   val backupDateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
   val darkTheme = LocalVaultDarkTheme.current
+  val scope = rememberCoroutineScope()
+  val density = LocalDensity.current
+  val dragOffsetY = remember { Animatable(0f) }
+  val dismissThresholdPx = with(density) { 120.dp.toPx() }
+  val scrollState = rememberScrollState()
   val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
   val sheetGlassTint = if (darkTheme) {
     Color(0xFF140A24).copy(alpha = 0.56f)
@@ -735,58 +748,90 @@ fun SettingsAndBackupSheet(
         .align(Alignment.BottomCenter)
         .statusBarsPadding()
         .padding(top = 48.dp)
+        .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
         .fillMaxWidth()
         .liquidGlassSurface(
           shape = sheetShape,
           surfaceTint = sheetGlassTint,
-          blurRadiusDp = 26f,
-          lensHeightDp = 18f,
-          lensAmountDp = 18f,
+          blurRadiusDp = 20f,
+          enableLens = false,
           highlightAlpha = if (darkTheme) 0.72f else 0.90f,
         )
         .clickable(
           interactionSource = remember { MutableInteractionSource() },
           indication = null,
           onClick = {},
-        )
-        .verticalScroll(rememberScrollState())
-        .navigationBarsPadding()
-        .padding(bottom = 20.dp),
+        ),
     ) {
-      Box(
+      Column(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(top = 12.dp, bottom = 4.dp),
-        contentAlignment = Alignment.Center,
+          .pointerInput(dismissThresholdPx) {
+            detectVerticalDragGestures(
+              onDragEnd = {
+                scope.launch {
+                  if (dragOffsetY.value >= dismissThresholdPx) {
+                    onDismiss()
+                  } else {
+                    dragOffsetY.animateTo(0f, tween(180))
+                  }
+                }
+              },
+              onDragCancel = {
+                scope.launch { dragOffsetY.animateTo(0f, tween(180)) }
+              },
+              onVerticalDrag = { change, dragAmount ->
+                change.consume()
+                scope.launch {
+                  dragOffsetY.snapTo((dragOffsetY.value + dragAmount).coerceAtLeast(0f))
+                }
+              },
+            )
+          },
       ) {
         Box(
           modifier = Modifier
-            .width(38.dp)
-            .height(4.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
-        )
-      }
-
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = "Settings & Backup",
-          style = MaterialTheme.typography.titleLarge,
-          fontWeight = FontWeight.Bold,
-          modifier = Modifier.weight(1f),
-        )
-        IconButton(onClick = onDismiss) {
-          Icon(
-            imageVector = Icons.Outlined.Close,
-            contentDescription = "Close Settings",
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Box(
+            modifier = Modifier
+              .width(38.dp)
+              .height(4.dp)
+              .clip(CircleShape)
+              .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
           )
         }
+
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = "Settings & Backup",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+          )
+          IconButton(onClick = onDismiss) {
+            Icon(
+              imageVector = Icons.Outlined.Close,
+              contentDescription = "Close Settings",
+            )
+          }
+        }
       }
+
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .verticalScroll(scrollState)
+          .navigationBarsPadding()
+          .padding(bottom = 20.dp),
+      ) {
 
       Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text("Appearance", style = MaterialTheme.typography.bodyLarge)
@@ -1005,6 +1050,7 @@ fun SettingsAndBackupSheet(
             color = MaterialTheme.colorScheme.onSurface,
           )
         }
+      }
       }
     }
   }

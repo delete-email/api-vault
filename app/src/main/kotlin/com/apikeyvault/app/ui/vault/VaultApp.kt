@@ -1,10 +1,12 @@
 package com.apikeyvault.app.ui.vault
 
 import android.Manifest
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -17,6 +19,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
@@ -37,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -139,15 +144,6 @@ fun VaultApp(
     onBlockScreenshotsChanged(uiState.settings.blockScreenshots)
   }
 
-  val notificationPermissionLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission(),
-    onResult = { granted ->
-      if (granted) {
-        uiState.availableUpdate?.let { AppUpdateNotifier.showUpdateNotification(context, it) }
-      }
-    },
-  )
-
   LaunchedEffect(Unit) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       val granted = ContextCompat.checkSelfPermission(
@@ -155,7 +151,13 @@ fun VaultApp(
         Manifest.permission.POST_NOTIFICATIONS,
       ) == PackageManager.PERMISSION_GRANTED
       if (!granted) {
-        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        context.findActivity()?.let { activity ->
+          ActivityCompat.requestPermissions(
+            activity,
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            1001,
+          )
+        }
       }
     }
   }
@@ -332,8 +334,8 @@ fun VaultApp(
 
       AnimatedVisibility(
         visible = showSettingsSheet,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(160)),
+        enter = fadeIn(tween(200)) + slideInVertically(animationSpec = tween(240)) { it / 3 },
+        exit = fadeOut(tween(180)) + slideOutVertically(animationSpec = tween(200)) { it / 2 },
       ) {
         CompositionLocalProvider(LocalAppBackdrop provides settingsBackdrop) {
           SettingsAndBackupSheet(
@@ -402,6 +404,13 @@ fun VaultApp(
     }
   }
 }
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
 
 private fun launchGoogleDriveBackup(
   context: Context,

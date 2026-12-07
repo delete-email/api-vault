@@ -432,17 +432,17 @@ private fun VaultGlassHeader(
   val navGradient = if (darkTheme) {
     Brush.verticalGradient(
       colorStops = arrayOf(
-        0.0f to Color(0xFF3A1206).copy(alpha = 0.88f),
-        0.55f to Color(0xFF9A3412).copy(alpha = 0.72f),
-        1.0f to Color(0xFFEA580C).copy(alpha = 0.54f),
+        0.0f to Color(0xFF3B0764),
+        0.52f to Color(0xFF6B21A8),
+        1.0f to Color(0xFF9333EA),
       ),
     )
   } else {
     Brush.verticalGradient(
       colorStops = arrayOf(
-        0.0f to Color(0xFF7C2D12).copy(alpha = 0.92f),
-        0.55f to Color(0xFFC2410C).copy(alpha = 0.82f),
-        1.0f to Color(0xFFF97316).copy(alpha = 0.68f),
+        0.0f to Color(0xFF9A3412),
+        0.52f to Color(0xFFC2410C),
+        1.0f to Color(0xFFEA580C),
       ),
     )
   }
@@ -453,10 +453,10 @@ private fun VaultGlassHeader(
       .liquidGlassSurface(
         shape = navShape,
         surfaceBrush = navGradient,
-        blurRadiusDp = 12f,
-        lensHeightDp = 14f,
-        lensAmountDp = 14f,
-        highlightAlpha = 0.55f,
+        blurRadiusDp = 24f,
+        lensHeightDp = 18f,
+        lensAmountDp = 18f,
+        highlightAlpha = 0.65f,
       ),
   ) {
     Row(
@@ -475,7 +475,7 @@ private fun VaultGlassHeader(
           .shadow(
             elevation = 8.dp,
             shape = CircleShape,
-            ambientColor = Color(0xFF431407).copy(alpha = 0.45f),
+            ambientColor = if (darkTheme) Color(0xFF4C1D95).copy(alpha = 0.55f) else Color(0xFF431407).copy(alpha = 0.45f),
           )
           .clip(CircleShape),
       )
@@ -492,7 +492,7 @@ private fun VaultGlassHeader(
         Text(
           text = "$entryCount key${if (entryCount == 1) "" else "s"} saved",
           style = MaterialTheme.typography.labelSmall,
-          color = Color(0xFFFFEDD5).copy(alpha = 0.90f),
+          color = if (darkTheme) Color(0xFFE9D5FF).copy(alpha = 0.90f) else Color(0xFFFFEDD5).copy(alpha = 0.90f),
         )
       }
 
