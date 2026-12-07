@@ -1,11 +1,13 @@
 package com.apikeyvault.app.ui.vault
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -42,6 +46,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhonelinkLock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Screenshot
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -103,6 +108,7 @@ import com.apikeyvault.app.ui.theme.LiquidGlassCard
 import com.apikeyvault.app.ui.theme.LiquidGlassWell
 import com.apikeyvault.app.ui.theme.LocalVaultDarkTheme
 import com.apikeyvault.app.ui.theme.accentGradientColors
+import com.apikeyvault.app.ui.theme.liquidGlassSurface
 import com.apikeyvault.app.crypto.generateSecureApiToken
 import com.apikeyvault.app.crypto.maskApiKey
 import com.apikeyvault.app.model.ApiKeyEntry
@@ -664,7 +670,6 @@ fun KeyDetailSheet(
   }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsAndBackupSheet(
   settings: VaultSettings,
@@ -682,6 +687,7 @@ fun SettingsAndBackupSheet(
   onRequestGoogleDriveBackup: (passphrase: String) -> Unit,
   onRequestExport: (passphrase: String) -> Unit,
   onRequestImport: (passphrase: String, merge: Boolean) -> Unit,
+  onCheckUpdates: () -> Unit = {},
 ) {
   var showPinDialog by remember { mutableStateOf(false) }
   var showDriveBackupDialog by remember { mutableStateOf(false) }
@@ -689,8 +695,13 @@ fun SettingsAndBackupSheet(
   var showImportDialog by remember { mutableStateOf(false) }
   var showDeveloperDialog by remember { mutableStateOf(false) }
   val backupDateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val darkTheme = LocalVaultDarkTheme.current
+  val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+  val sheetGlassTint = if (darkTheme) {
+    Color(0xFF140A24).copy(alpha = 0.56f)
+  } else {
+    Color(0xFFFFF8F3).copy(alpha = 0.60f)
+  }
   val switchColors = SwitchDefaults.colors(
     checkedThumbColor = Color.White,
     checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -705,33 +716,80 @@ fun SettingsAndBackupSheet(
   )
   val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
 
-  ModalBottomSheet(
-    onDismissRequest = onDismiss,
-    sheetState = sheetState,
-    shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-    containerColor = glassSheetContainerColor(),
-  ) {
+  BackHandler(onBack = onDismiss)
+
+  Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+      modifier = Modifier
+        .fillMaxSize()
+        .background(Color.Black.copy(alpha = if (darkTheme) 0.34f else 0.22f))
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          onClick = onDismiss,
+        ),
+    )
+
     Column(
       modifier = Modifier
+        .align(Alignment.BottomCenter)
+        .statusBarsPadding()
+        .padding(top = 48.dp)
         .fillMaxWidth()
+        .liquidGlassSurface(
+          shape = sheetShape,
+          surfaceTint = sheetGlassTint,
+          blurRadiusDp = 26f,
+          lensHeightDp = 18f,
+          lensAmountDp = 18f,
+          highlightAlpha = if (darkTheme) 0.72f else 0.90f,
+        )
+        .clickable(
+          interactionSource = remember { MutableInteractionSource() },
+          indication = null,
+          onClick = {},
+        )
         .verticalScroll(rememberScrollState())
         .navigationBarsPadding()
         .padding(bottom = 20.dp),
     ) {
-      Text(
-        text = "Settings & Backup",
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-      )
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(top = 12.dp, bottom = 4.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Box(
+          modifier = Modifier
+            .width(38.dp)
+            .height(4.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
+        )
+      }
+
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "Settings & Backup",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onDismiss) {
+          Icon(
+            imageVector = Icons.Outlined.Close,
+            contentDescription = "Close Settings",
+          )
+        }
+      }
 
       Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
         Text("Appearance", style = MaterialTheme.typography.bodyLarge)
-        Text(
-          text = "Auto follows your phone's Dark / Light mode",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(modifier = Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           ThemeMode.entries.forEach { mode ->
@@ -902,6 +960,22 @@ fun SettingsAndBackupSheet(
       }
 
       HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+
+      ListItem(
+        colors = itemColors,
+        leadingContent = {
+          Icon(
+            imageVector = Icons.Outlined.SystemUpdate,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+          )
+        },
+        headlineContent = { Text("Check for App Updates") },
+        supportingContent = { Text("Check GitHub releases for newer versions") },
+        modifier = Modifier.clickable(onClick = onCheckUpdates),
+      )
+
+      Spacer(modifier = Modifier.height(6.dp))
 
       LiquidGlassWell(
         shape = RoundedCornerShape(18.dp),

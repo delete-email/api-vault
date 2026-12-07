@@ -1,6 +1,7 @@
 package com.apikeyvault.app.ui.vault
 
 import android.content.Context
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,6 +15,8 @@ import com.apikeyvault.app.model.KeyValidationStatus
 import com.apikeyvault.app.model.ThemeMode
 import com.apikeyvault.app.model.VaultSettings
 import com.apikeyvault.app.network.ApiKeyValidator
+import com.apikeyvault.app.network.AppUpdateChecker
+import com.apikeyvault.app.network.AppUpdateInfo
 import com.apikeyvault.app.network.KeyValidationResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -45,6 +48,8 @@ data class VaultUiState(
   val checkingIds: Set<String> = emptySet(),
   val isCheckingAll: Boolean = false,
   val lastCopiedId: String? = null,
+  val availableUpdate: AppUpdateInfo? = null,
+  val isUpdateDismissed: Boolean = false,
   val settings: VaultSettings = VaultSettings(),
   val clipboardClearSecondsRemaining: Int? = null,
 )
@@ -53,6 +58,7 @@ sealed interface VaultEvent {
   data class CopyToClipboard(val label: String, val value: String, val autoClearSeconds: Int) : VaultEvent
   data object ClearClipboard : VaultEvent
   data class ShowMessage(val message: String) : VaultEvent
+  data class UpdateAvailable(val update: AppUpdateInfo) : VaultEvent
 }
 
 private data class VaultFilterState(
@@ -66,12 +72,16 @@ private data class VaultFilterState(
   val checkingIds: Set<String> = emptySet(),
   val isCheckingAll: Boolean = false,
   val lastCopiedId: String? = null,
+  val availableUpdate: AppUpdateInfo? = null,
+  val isUpdateDismissed: Boolean = false,
   val clipboardClearSecondsRemaining: Int? = null,
 )
 
 class VaultViewModel(
   private val repository: VaultRepository,
   private val validator: ApiKeyValidator = ApiKeyValidator(),
+  private val updateChecker: AppUpdateChecker = AppUpdateChecker(),
+  private val currentAppVersion: String = "1.0.0",
 ) : ViewModel() {
 
   private val filterState = MutableStateFlow(VaultFilterState())
@@ -112,6 +122,7 @@ class VaultViewModel(
         checkingIds = filters.checkingIds,
         isCheckingAll = filters.isCheckingAll,
         lastCopiedId = filters.lastCopiedId,
+        availableUpdate = if (filters.isUpdateDismissed) null else filters.availableUpdate,
         settings = repoState.settings,
         clipboardClearSecondsRemaining = filters.clipboardClearSecondsRemaining,
       )
@@ -131,7 +142,31 @@ class VaultViewModel(
           isLocked = configured,
         )
       }
+      checkForAppUpdates(silent = true)
     }
+  }
+
+  fun checkForAppUpdates(silent: Boolean = false) {
+    viewModelScope.launch {
+      updateChecker.checkForUpdate(currentAppVersion)
+        .onSuccess { update ->
+          if (update != null) {
+            filterState.update { it.copy(availableUpdate = update, isUpdateDismissed = false) }
+            _events.tryEmit(VaultEvent.UpdateAvailable(update))
+          } else if (!silent) {
+            _events.emit(VaultEvent.ShowMessage("You're on the latest version ($currentAppVersion)"))
+          }
+        }
+        .onFailure {
+          if (!silent) {
+            _events.emit(VaultEvent.ShowMessage("Could not check GitHub updates"))
+          }
+        }
+    }
+  }
+
+  fun dismissUpdateBanner() {
+    filterState.update { it.copy(isUpdateDismissed = true) }
   }
 
   fun onSearchQueryChange(query: String) {
@@ -354,7 +389,22 @@ class VaultViewModel(
         vaultFile = File(appContext.filesDir, "vault.enc"),
         cipher = AndroidKeystoreVaultCipher(),
       )
-      return VaultViewModel(repository) as T
+      val versionName = runCatching {
+        val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          appContext.packageManager.getPackageInfo(
+            appContext.packageName,
+            android.content.pm.PackageManager.PackageInfoFlags.of(0),
+          )
+        } else {
+          @Suppress("DEPRECATION")
+          appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        }
+        pkgInfo.versionName ?: "1.0.0"
+      }.getOrDefault("1.0.0")
+      return VaultViewModel(
+        repository = repository,
+        currentAppVersion = versionName,
+      ) as T
     }
   }
 }

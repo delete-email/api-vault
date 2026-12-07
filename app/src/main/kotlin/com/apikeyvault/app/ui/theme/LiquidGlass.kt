@@ -152,6 +152,7 @@ fun LiquidGlassBackdrop(
 fun Modifier.liquidGlassSurface(
   shape: CornerBasedShape,
   surfaceTint: Color? = null,
+  surfaceBrush: Brush? = null,
   blurRadiusDp: Float = GLASS_BLUR_RADIUS_DP,
   lensHeightDp: Float = GLASS_LENS_HEIGHT_DP,
   lensAmountDp: Float = GLASS_LENS_AMOUNT_DP,
@@ -170,10 +171,13 @@ fun Modifier.liquidGlassSurface(
 
   if (backdrop == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
     val borderColor = if (darkTheme) Color(0xFFD8B4FE).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.92f)
-    return this
-      .clip(shape)
-      .background(resolvedTint, shape)
-      .border(1.dp, borderColor, shape)
+    val baseMod = this.clip(shape)
+    val filledMod = if (surfaceBrush != null) {
+      baseMod.background(surfaceBrush, shape)
+    } else {
+      baseMod.background(resolvedTint, shape)
+    }
+    return filledMod.border(1.dp, borderColor, shape)
   }
 
   val density = LocalDensity.current
@@ -199,7 +203,11 @@ fun Modifier.liquidGlassSurface(
     highlight = { Highlight(width = highlightWidth, alpha = highlightAlpha) },
     shadow = { Shadow.Default },
     onDrawSurface = {
-      drawRect(color = resolvedTint, size = size)
+      if (surfaceBrush != null) {
+        drawRect(brush = surfaceBrush, size = size)
+      } else {
+        drawRect(color = resolvedTint, size = size)
+      }
     },
     backdropScale = GLASS_RESOLUTION_SCALE,
   )

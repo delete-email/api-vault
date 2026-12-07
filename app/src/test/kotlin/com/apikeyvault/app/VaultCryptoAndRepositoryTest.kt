@@ -11,6 +11,7 @@ import com.apikeyvault.app.model.KeyEnvironment
 import com.apikeyvault.app.model.KeyValidationStatus
 import com.apikeyvault.app.model.ThemeMode
 import com.apikeyvault.app.network.ApiKeyValidator
+import com.apikeyvault.app.network.AppUpdateChecker
 import com.apikeyvault.app.network.HttpProbeRequest
 import com.apikeyvault.app.network.HttpProbeResponse
 import com.apikeyvault.app.network.KeyValidationResult
@@ -198,5 +199,40 @@ class VaultCryptoAndRepositoryTest {
     assertEquals(KeyValidationStatus.WORKING, entries["k1"]?.lastValidationStatus)
     assertEquals(1000L, entries["k1"]?.lastCheckedAtMillis)
     assertEquals(KeyValidationStatus.INVALID, entries["k2"]?.lastValidationStatus)
+  }
+
+  @Test
+  fun appUpdateChecker_detectsNewerGitHubReleaseAndParsesApkAsset() = runTest {
+    val newerJson = """
+      {
+        "tag_name": "v1.0.1",
+        "name": "API Vault 1.0.1",
+        "body": "Bug fixes",
+        "html_url": "https://github.com/vjxkulhari/api-vault/releases/tag/v1.0.1",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+          {
+            "name": "app-debug.apk",
+            "browser_download_url": "https://github.com/vjxkulhari/api-vault/releases/download/v1.0.1/app-debug.apk"
+          }
+        ]
+      }
+    """.trimIndent()
+
+    val checkerWithUpdate = AppUpdateChecker(
+      transport = { HttpProbeResponse(200, newerJson) },
+    )
+    val found = checkerWithUpdate.checkForUpdate("1.0.0").getOrThrow()
+    assertEquals("1.0.1", found?.versionName)
+    assertEquals(
+      "https://github.com/vjxkulhari/api-vault/releases/download/v1.0.1/app-debug.apk",
+      found?.apkDownloadUrl,
+    )
+
+    val sameVersion = checkerWithUpdate.checkForUpdate("1.0.1").getOrThrow()
+    assertEquals(null, sameVersion)
+    assertTrue(AppUpdateChecker.isRemoteVersionNewer("1.0.0", "v1.1.0"))
+    assertFalse(AppUpdateChecker.isRemoteVersionNewer("1.2.0", "v1.1.9"))
   }
 }

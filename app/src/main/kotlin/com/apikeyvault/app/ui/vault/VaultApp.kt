@@ -1,10 +1,12 @@
 package com.apikeyvault.app.ui.vault
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
@@ -25,6 +27,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,9 +37,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.apikeyvault.app.model.ApiKeyEntry
+import com.apikeyvault.app.network.AppUpdateNotifier
+import com.apikeyvault.app.ui.theme.LocalAppBackdrop
+import com.apikeyvault.app.ui.theme.backdrop.backdrops.layerBackdrop
+import com.apikeyvault.app.ui.theme.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -131,6 +139,27 @@ fun VaultApp(
     onBlockScreenshotsChanged(uiState.settings.blockScreenshots)
   }
 
+  val notificationPermissionLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission(),
+    onResult = { granted ->
+      if (granted) {
+        uiState.availableUpdate?.let { AppUpdateNotifier.showUpdateNotification(context, it) }
+      }
+    },
+  )
+
+  LaunchedEffect(Unit) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.POST_NOTIFICATIONS,
+      ) == PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
+    }
+  }
+
   LaunchedEffect(Unit) {
     viewModel.events.collect { event ->
       val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -171,6 +200,9 @@ fun VaultApp(
             snackbarHostState.showSnackbar(event.message)
           }
         }
+        is VaultEvent.UpdateAvailable -> {
+          AppUpdateNotifier.showUpdateNotification(context, event.update)
+        }
       }
     }
   }
@@ -194,32 +226,46 @@ fun VaultApp(
         },
       )
     } else {
-      VaultHomeScreen(
-        uiState = uiState,
-        snackbarHostState = snackbarHostState,
-        onSearchQueryChange = viewModel::onSearchQueryChange,
-        onEnvironmentSelected = viewModel::onEnvironmentSelected,
-        onToggleReveal = viewModel::toggleReveal,
-        onCopyKey = viewModel::copyApiKey,
-        onTogglePin = viewModel::togglePin,
-        onCheckKey = viewModel::checkEntry,
-        onCheckAllKeys = viewModel::checkAllEntries,
-        onEditKey = { entry ->
-          editingEntry = entry
-          showAddEditSheet = true
-        },
-        onDeleteKey = { entry ->
-          pendingDeleteEntry = entry
-        },
-        onEntryClick = { entry -> selectedDetailEntryId = entry.id },
-        onAddClick = {
-          editingEntry = null
-          showAddEditSheet = true
-        },
-        onCycleTheme = viewModel::toggleDarkLightTheme,
-        onSettingsClick = { showSettingsSheet = true },
-        onLockClick = viewModel::lockVault,
-      )
+      val settingsBackdrop = rememberLayerBackdrop()
+
+      Box(
+        modifier = Modifier
+          .fillMaxSize()
+          .layerBackdrop(settingsBackdrop),
+      ) {
+        VaultHomeScreen(
+          uiState = uiState,
+          snackbarHostState = snackbarHostState,
+          onSearchQueryChange = viewModel::onSearchQueryChange,
+          onEnvironmentSelected = viewModel::onEnvironmentSelected,
+          onToggleReveal = viewModel::toggleReveal,
+          onCopyKey = viewModel::copyApiKey,
+          onTogglePin = viewModel::togglePin,
+          onCheckKey = viewModel::checkEntry,
+          onCheckAllKeys = viewModel::checkAllEntries,
+          onEditKey = { entry ->
+            editingEntry = entry
+            showAddEditSheet = true
+          },
+          onDeleteKey = { entry ->
+            pendingDeleteEntry = entry
+          },
+          onEntryClick = { entry -> selectedDetailEntryId = entry.id },
+          onAddClick = {
+            editingEntry = null
+            showAddEditSheet = true
+          },
+          onCycleTheme = viewModel::toggleDarkLightTheme,
+          onSettingsClick = { showSettingsSheet = true },
+          onLockClick = viewModel::lockVault,
+          onOpenUpdate = { url ->
+            runCatching {
+              context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            }
+          },
+          onDismissUpdate = viewModel::dismissUpdateBanner,
+        )
+      }
 
       val detailEntry = selectedDetailEntryId?.let { id -> uiState.entries.find { it.id == id } }
       if (detailEntry != null) {
@@ -284,56 +330,66 @@ fun VaultApp(
         )
       }
 
-      if (showSettingsSheet) {
-        SettingsAndBackupSheet(
-          settings = uiState.settings,
-          biometricAvailable = biometricAvailable,
-          googleDriveInstalled = googleDriveInstalled,
-          entryCount = uiState.entries.size,
-          onDismiss = { showSettingsSheet = false },
-          onSetPin = viewModel::setMasterPin,
-          onRemovePin = viewModel::removeMasterPin,
-          onSelectThemeMode = viewModel::setThemeMode,
-          onToggleBiometric = { enabled ->
-            viewModel.updateSettings { it.copy(biometricEnabled = enabled) }
-          },
-          onToggleLockOnBackground = { enabled ->
-            viewModel.updateSettings { it.copy(lockOnBackground = enabled) }
-          },
-          onToggleBlockScreenshots = { enabled ->
-            viewModel.updateSettings { it.copy(blockScreenshots = enabled) }
-          },
-          onSelectClipboardTimeout = { seconds ->
-            viewModel.updateSettings { it.copy(autoClearClipboardSeconds = seconds) }
-          },
-          onRequestGoogleDriveBackup = { passphrase ->
-            showSettingsSheet = false
-            scope.launch {
-              viewModel.exportEncryptedBackup(passphrase)
-                .onSuccess { jsonText ->
-                  launchGoogleDriveBackup(context, jsonText, googleDriveInstalled)
-                    .onFailure { err ->
-                      viewModel.notifyMessage("Unable to open Drive: ${err.message}")
-                    }
-                }
-                .onFailure { err ->
-                  viewModel.notifyMessage("Backup failed: ${err.message}")
-                }
-            }
-          },
-          onRequestExport = { passphrase ->
-            pendingExportPassphrase = passphrase
-            showSettingsSheet = false
-            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-            exportLauncher.launch("api-vault-backup-$stamp.json")
-          },
-          onRequestImport = { passphrase, merge ->
-            pendingImportPassphrase = passphrase
-            pendingImportMerge = merge
-            showSettingsSheet = false
-            importLauncher.launch(arrayOf("application/json", "*/*"))
-          },
-        )
+      AnimatedVisibility(
+        visible = showSettingsSheet,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(160)),
+      ) {
+        CompositionLocalProvider(LocalAppBackdrop provides settingsBackdrop) {
+          SettingsAndBackupSheet(
+            settings = uiState.settings,
+            biometricAvailable = biometricAvailable,
+            googleDriveInstalled = googleDriveInstalled,
+            entryCount = uiState.entries.size,
+            onDismiss = { showSettingsSheet = false },
+            onSetPin = viewModel::setMasterPin,
+            onRemovePin = viewModel::removeMasterPin,
+            onSelectThemeMode = viewModel::setThemeMode,
+            onToggleBiometric = { enabled ->
+              viewModel.updateSettings { it.copy(biometricEnabled = enabled) }
+            },
+            onToggleLockOnBackground = { enabled ->
+              viewModel.updateSettings { it.copy(lockOnBackground = enabled) }
+            },
+            onToggleBlockScreenshots = { enabled ->
+              viewModel.updateSettings { it.copy(blockScreenshots = enabled) }
+            },
+            onSelectClipboardTimeout = { seconds ->
+              viewModel.updateSettings { it.copy(autoClearClipboardSeconds = seconds) }
+            },
+            onRequestGoogleDriveBackup = { passphrase ->
+              showSettingsSheet = false
+              scope.launch {
+                viewModel.exportEncryptedBackup(passphrase)
+                  .onSuccess { jsonText ->
+                    launchGoogleDriveBackup(context, jsonText, googleDriveInstalled)
+                      .onFailure { err ->
+                        viewModel.notifyMessage("Unable to open Drive: ${err.message}")
+                      }
+                  }
+                  .onFailure { err ->
+                    viewModel.notifyMessage("Backup failed: ${err.message}")
+                  }
+              }
+            },
+            onRequestExport = { passphrase ->
+              pendingExportPassphrase = passphrase
+              showSettingsSheet = false
+              val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+              exportLauncher.launch("api-vault-backup-$stamp.json")
+            },
+            onRequestImport = { passphrase, merge ->
+              pendingImportPassphrase = passphrase
+              pendingImportMerge = merge
+              showSettingsSheet = false
+              importLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onCheckUpdates = {
+              showSettingsSheet = false
+              viewModel.checkForAppUpdates(silent = false)
+            },
+          )
+        }
       }
     }
 

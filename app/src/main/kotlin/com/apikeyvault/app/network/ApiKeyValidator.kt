@@ -45,9 +45,16 @@ class UrlConnectionHttpProbeTransport : HttpProbeTransport {
       val code = connection.responseCode
       val stream = if (code in 200..299) connection.inputStream else connection.errorStream
       val snippet = stream?.bufferedReader()?.use { reader ->
-        val chars = CharArray(1024)
-        val count = reader.read(chars)
-        if (count > 0) String(chars, 0, count) else ""
+        val sb = StringBuilder()
+        val buf = CharArray(4096)
+        var total = 0
+        while (total < 65_536) {
+          val read = reader.read(buf, 0, minOf(buf.size, 65_536 - total))
+          if (read <= 0) break
+          sb.append(buf, 0, read)
+          total += read
+        }
+        sb.toString()
       }.orEmpty()
       HttpProbeResponse(statusCode = code, bodySnippet = snippet)
     } finally {

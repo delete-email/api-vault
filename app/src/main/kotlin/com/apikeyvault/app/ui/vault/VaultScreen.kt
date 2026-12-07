@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,6 +112,8 @@ fun VaultHomeScreen(
   onCycleTheme: (currentlyDark: Boolean) -> Unit,
   onSettingsClick: () -> Unit,
   onLockClick: () -> Unit,
+  onOpenUpdate: (String) -> Unit = {},
+  onDismissUpdate: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val bgBackdrop = rememberLayerBackdrop()
@@ -193,7 +197,9 @@ fun VaultHomeScreen(
                 )
               } else {
                 val baseTopPadding = if (!uiState.settings.isLockConfigured) 268.dp else 196.dp
-                val topListPadding = baseTopPadding + if (uiState.clipboardClearSecondsRemaining != null) 40.dp else 0.dp
+                val topListPadding = baseTopPadding +
+                  (if (uiState.clipboardClearSecondsRemaining != null) 40.dp else 0.dp) +
+                  (if (uiState.availableUpdate != null) 72.dp else 0.dp)
                 LazyColumn(
                   modifier = Modifier
                     .fillMaxSize()
@@ -243,6 +249,64 @@ fun VaultHomeScreen(
             )
 
             if (uiState.isLoaded) {
+              uiState.availableUpdate?.let { update ->
+                LiquidGlassCard(
+                  shape = RoundedCornerShape(22.dp),
+                  tint = Color(0xFFEA580C),
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                  Row(
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    LiquidGlassWell(
+                      shape = CircleShape,
+                      modifier = Modifier.size(34.dp),
+                    ) {
+                      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(
+                          imageVector = Icons.Outlined.SystemUpdate,
+                          contentDescription = null,
+                          tint = MaterialTheme.colorScheme.primary,
+                          modifier = Modifier.size(18.dp),
+                        )
+                      }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(
+                        text = "Update ${update.versionName} available",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                      )
+                      Text(
+                        text = "New GitHub release ready",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    LiquidGlassPillButton(
+                      text = "Update",
+                      highlighted = true,
+                      onClick = { onOpenUpdate(update.apkDownloadUrl ?: update.releaseUrl) },
+                    )
+                    IconButton(onClick = onDismissUpdate, modifier = Modifier.size(28.dp)) {
+                      Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = "Dismiss update",
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
+                }
+              }
+
               if (!uiState.settings.isLockConfigured) {
                 LiquidGlassCard(
                   shape = RoundedCornerShape(22.dp),
@@ -359,15 +423,41 @@ private fun VaultGlassHeader(
   val darkTheme = LocalVaultDarkTheme.current
   val themeIcon = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode
   val logoRes = if (darkTheme) R.drawable.ic_vault_logo_dark else R.drawable.ic_vault_logo_light
+  val navShape = RoundedCornerShape(
+    topStart = 0.dp,
+    topEnd = 0.dp,
+    bottomStart = 26.dp,
+    bottomEnd = 26.dp,
+  )
+  val navGradient = if (darkTheme) {
+    Brush.verticalGradient(
+      colorStops = arrayOf(
+        0.0f to Color(0xFF3A1206).copy(alpha = 0.88f),
+        0.55f to Color(0xFF9A3412).copy(alpha = 0.72f),
+        1.0f to Color(0xFFEA580C).copy(alpha = 0.54f),
+      ),
+    )
+  } else {
+    Brush.verticalGradient(
+      colorStops = arrayOf(
+        0.0f to Color(0xFF7C2D12).copy(alpha = 0.92f),
+        0.55f to Color(0xFFC2410C).copy(alpha = 0.82f),
+        1.0f to Color(0xFFF97316).copy(alpha = 0.68f),
+      ),
+    )
+  }
 
-  LiquidGlassCard(
-    shape = RoundedCornerShape(
-      topStart = 0.dp,
-      topEnd = 0.dp,
-      bottomStart = 26.dp,
-      bottomEnd = 26.dp,
-    ),
-    modifier = Modifier.fillMaxWidth(),
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .liquidGlassSurface(
+        shape = navShape,
+        surfaceBrush = navGradient,
+        blurRadiusDp = 12f,
+        lensHeightDp = 14f,
+        lensAmountDp = 14f,
+        highlightAlpha = 0.55f,
+      ),
   ) {
     Row(
       modifier = Modifier
@@ -385,7 +475,7 @@ private fun VaultGlassHeader(
           .shadow(
             elevation = 8.dp,
             shape = CircleShape,
-            ambientColor = if (darkTheme) Color(0xFF9333EA).copy(alpha = 0.45f) else Color(0xFFC2410C).copy(alpha = 0.28f),
+            ambientColor = Color(0xFF431407).copy(alpha = 0.45f),
           )
           .clip(CircleShape),
       )
@@ -397,45 +487,49 @@ private fun VaultGlassHeader(
           text = "API Vault",
           style = MaterialTheme.typography.titleMedium.copy(letterSpacing = (-0.3).sp),
           fontWeight = FontWeight.Bold,
+          color = Color.White,
         )
         Text(
           text = "$entryCount key${if (entryCount == 1) "" else "s"} saved",
           style = MaterialTheme.typography.labelSmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = Color(0xFFFFEDD5).copy(alpha = 0.90f),
         )
       }
 
-      LiquidGlassWell(
-        shape = CircleShape,
+      Box(
         modifier = Modifier
-          .padding(end = 6.dp)
+          .padding(end = 8.dp)
           .size(38.dp)
+          .clip(CircleShape)
+          .background(Color.White.copy(alpha = 0.16f))
+          .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
           .graphicsLayer { rotationZ = themeIconRotation }
           .clickable { onToggleTheme(darkTheme) },
+        contentAlignment = Alignment.Center,
       ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = themeIcon,
-            contentDescription = if (darkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(19.dp),
-          )
-        }
+        Icon(
+          imageVector = themeIcon,
+          contentDescription = if (darkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
+          tint = Color.White,
+          modifier = Modifier.size(19.dp),
+        )
       }
 
-      LiquidGlassWell(
-        shape = CircleShape,
+      Box(
         modifier = Modifier
           .size(38.dp)
+          .clip(CircleShape)
+          .background(Color.White.copy(alpha = 0.16f))
+          .border(1.dp, Color.White.copy(alpha = 0.34f), CircleShape)
           .clickable(onClick = onSettingsClick),
+        contentAlignment = Alignment.Center,
       ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          Icon(
-            imageVector = Icons.Outlined.Settings,
-            contentDescription = "Security & Backup",
-            modifier = Modifier.size(19.dp),
-          )
-        }
+        Icon(
+          imageVector = Icons.Outlined.Settings,
+          contentDescription = "Security & Backup",
+          tint = Color.White,
+          modifier = Modifier.size(19.dp),
+        )
       }
     }
   }
