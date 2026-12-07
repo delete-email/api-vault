@@ -144,74 +144,76 @@ fun VaultHomeScreen(
         .layerBackdrop(bgBackdrop),
     )
 
-    // Layer 1: Background mesh + scrolling cards captured into scrollBackdrop for floating glass controls above
-    Box(
-      modifier = Modifier
-        .fillMaxSize()
-        .layerBackdrop(scrollBackdrop),
-    ) {
-      LiquidGlassMeshCanvas(darkTheme = darkTheme)
-      CompositionLocalProvider(LocalAppBackdrop provides bgBackdrop) {
-          if (!uiState.isLoaded) {
-            Box(
-              modifier = Modifier.fillMaxSize(),
-              contentAlignment = Alignment.Center,
-            ) {
-              CircularProgressIndicator()
-            }
-          } else if (uiState.filteredEntries.isEmpty()) {
-            EmptyVaultState(
-              hasAnyKeys = uiState.entries.isNotEmpty(),
-              onAddClick = onAddClick,
-              modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .padding(top = 180.dp)
-                .navigationBarsPadding(),
-            )
-          } else {
-            val topListPadding = if (!uiState.settings.isLockConfigured) 268.dp else 196.dp
-            LazyColumn(
-              modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding(),
-              contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = topListPadding,
-                bottom = 112.dp,
-              ),
-              verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              items(uiState.filteredEntries, key = { it.id }) { entry ->
-                ApiKeyCard(
-                  entry = entry,
-                  isRevealed = entry.id in uiState.revealedIds,
-                  onClick = { onEntryClick(entry) },
-                  onToggleReveal = { onToggleReveal(entry.id) },
-                  onCopy = { onCopyKey(entry) },
-                  onTogglePin = { onTogglePin(entry.id) },
+    CompositionLocalProvider(LocalAppBackdrop provides scrollBackdrop) {
+      Scaffold(
+        containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        floatingActionButton = {
+          if (uiState.isLoaded && uiState.entries.isNotEmpty()) {
+            LiquidGlassFab(onClick = onAddClick)
+          }
+        },
+      ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+          // Layer 1: Background mesh + scrolling cards / empty state captured into scrollBackdrop
+          Box(
+            modifier = Modifier
+              .fillMaxSize()
+              .layerBackdrop(scrollBackdrop),
+          ) {
+            LiquidGlassMeshCanvas(darkTheme = darkTheme)
+            CompositionLocalProvider(LocalAppBackdrop provides bgBackdrop) {
+              if (!uiState.isLoaded) {
+                Box(
+                  modifier = Modifier.fillMaxSize(),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  CircularProgressIndicator()
+                }
+              } else if (uiState.filteredEntries.isEmpty()) {
+                EmptyVaultState(
+                  hasAnyKeys = uiState.entries.isNotEmpty(),
+                  onAddClick = onAddClick,
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(top = 180.dp)
+                    .navigationBarsPadding(),
                 )
+              } else {
+                val topListPadding = if (!uiState.settings.isLockConfigured) 268.dp else 196.dp
+                LazyColumn(
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+                  contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = topListPadding,
+                    bottom = 112.dp,
+                  ),
+                  verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  items(uiState.filteredEntries, key = { it.id }) { entry ->
+                    ApiKeyCard(
+                      entry = entry,
+                      isRevealed = entry.id in uiState.revealedIds,
+                      onClick = { onEntryClick(entry) },
+                      onToggleReveal = { onToggleReveal(entry.id) },
+                      onCopy = { onCopyKey(entry) },
+                      onTogglePin = { onTogglePin(entry.id) },
+                    )
+                  }
+                }
               }
             }
           }
-        }
-      }
 
-      // Layer 2: Floating BitChord-style Liquid Glass Chrome (refract & blur scrolling content beneath)
-      CompositionLocalProvider(LocalAppBackdrop provides scrollBackdrop) {
-        Scaffold(
-          containerColor = Color.Transparent,
-          snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-          floatingActionButton = {
-            if (uiState.isLoaded && uiState.entries.isNotEmpty()) {
-              LiquidGlassFab(onClick = onAddClick)
-            }
-          },
-        ) { _ ->
+          // Layer 2: Compact top-only floating glass header + search + chips (never covers body)
           Column(
             modifier = Modifier
               .fillMaxWidth()
+              .align(Alignment.TopCenter)
               .statusBarsPadding(),
           ) {
             VaultGlassHeader(
@@ -321,6 +323,7 @@ fun VaultHomeScreen(
       }
     }
   }
+}
 
 @Composable
 private fun VaultGlassHeader(
