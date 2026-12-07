@@ -204,7 +204,7 @@ fun VaultHomeScreen(
           containerColor = Color.Transparent,
           snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
           floatingActionButton = {
-            if (uiState.isLoaded) {
+            if (uiState.isLoaded && uiState.entries.isNotEmpty()) {
               LiquidGlassFab(onClick = onAddClick)
             }
           },
