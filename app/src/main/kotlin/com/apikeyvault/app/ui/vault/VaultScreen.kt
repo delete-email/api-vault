@@ -39,7 +39,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -239,10 +238,8 @@ fun VaultHomeScreen(
           ) {
             VaultGlassHeader(
               entryCount = uiState.entries.size,
-              lockConfigured = uiState.settings.isLockConfigured,
               themeIconRotation = themeButtonTilt.value,
               onToggleTheme = triggerSubtleThemeSwitch,
-              onLockClick = onLockClick,
               onSettingsClick = onSettingsClick,
             )
 
@@ -356,99 +353,86 @@ fun VaultHomeScreen(
 @Composable
 private fun VaultGlassHeader(
   entryCount: Int,
-  lockConfigured: Boolean,
   themeIconRotation: Float,
   onToggleTheme: (currentlyDark: Boolean) -> Unit,
-  onLockClick: () -> Unit,
   onSettingsClick: () -> Unit,
 ) {
   val darkTheme = LocalVaultDarkTheme.current
   val themeIcon = if (darkTheme) Icons.Outlined.LightMode else Icons.Outlined.DarkMode
   val logoRes = if (darkTheme) R.drawable.ic_vault_logo_dark else R.drawable.ic_vault_logo_light
 
-  Row(
+  LiquidGlassCard(
+    shape = CircleShape,
     modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = 16.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
+      .padding(horizontal = 16.dp, vertical = 8.dp),
   ) {
-    Image(
-      painter = painterResource(id = logoRes),
-      contentDescription = "API Vault Logo",
-      contentScale = ContentScale.Crop,
+    Row(
       modifier = Modifier
-        .size(44.dp)
-        .shadow(
-          elevation = 10.dp,
-          shape = RoundedCornerShape(14.dp),
-          ambientColor = if (darkTheme) Color(0xFF9333EA).copy(alpha = 0.45f) else Color(0xFFC2410C).copy(alpha = 0.28f),
-        )
-        .clip(RoundedCornerShape(14.dp)),
-    )
-
-    Spacer(modifier = Modifier.width(12.dp))
-
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        text = "API Vault",
-        style = MaterialTheme.typography.titleLarge.copy(letterSpacing = (-0.4).sp),
-        fontWeight = FontWeight.Bold,
-      )
-      Text(
-        text = "$entryCount key${if (entryCount == 1) "" else "s"} saved",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
-    }
-
-    LiquidGlassCard(
-      shape = CircleShape,
-      modifier = Modifier
-        .padding(end = 8.dp)
-        .size(42.dp)
-        .graphicsLayer { rotationZ = themeIconRotation }
-        .clickable { onToggleTheme(darkTheme) },
+        .fillMaxWidth()
+        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Icon(
-          imageVector = themeIcon,
-          contentDescription = if (darkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(20.dp),
+      Image(
+        painter = painterResource(id = logoRes),
+        contentDescription = "API Vault Logo",
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+          .size(40.dp)
+          .shadow(
+            elevation = 8.dp,
+            shape = CircleShape,
+            ambientColor = if (darkTheme) Color(0xFF9333EA).copy(alpha = 0.45f) else Color(0xFFC2410C).copy(alpha = 0.28f),
+          )
+          .clip(CircleShape),
+      )
+
+      Spacer(modifier = Modifier.width(12.dp))
+
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "API Vault",
+          style = MaterialTheme.typography.titleMedium.copy(letterSpacing = (-0.3).sp),
+          fontWeight = FontWeight.Bold,
+        )
+        Text(
+          text = "$entryCount key${if (entryCount == 1) "" else "s"} saved",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
-    }
 
-    if (lockConfigured) {
-      LiquidGlassCard(
+      LiquidGlassWell(
         shape = CircleShape,
         modifier = Modifier
-          .padding(end = 8.dp)
-          .size(42.dp)
-          .clickable(onClick = onLockClick),
+          .padding(end = 6.dp)
+          .size(38.dp)
+          .graphicsLayer { rotationZ = themeIconRotation }
+          .clickable { onToggleTheme(darkTheme) },
       ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Icon(
-            imageVector = Icons.Outlined.Lock,
-            contentDescription = "Lock Vault",
-            modifier = Modifier.size(20.dp),
+            imageVector = themeIcon,
+            contentDescription = if (darkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(19.dp),
           )
         }
       }
-    }
 
-    LiquidGlassCard(
-      shape = CircleShape,
-      modifier = Modifier
-        .size(42.dp)
-        .clickable(onClick = onSettingsClick),
-    ) {
-      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Icon(
-          imageVector = Icons.Outlined.Settings,
-          contentDescription = "Security & Backup",
-          modifier = Modifier.size(20.dp),
-        )
+      LiquidGlassWell(
+        shape = CircleShape,
+        modifier = Modifier
+          .size(38.dp)
+          .clickable(onClick = onSettingsClick),
+      ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Outlined.Settings,
+            contentDescription = "Security & Backup",
+            modifier = Modifier.size(19.dp),
+          )
+        }
       }
     }
   }
