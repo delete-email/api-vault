@@ -8,7 +8,12 @@ import com.apikeyvault.app.crypto.maskApiKey
 import com.apikeyvault.app.data.EncryptedFileVaultRepository
 import com.apikeyvault.app.model.ApiKeyEntry
 import com.apikeyvault.app.model.KeyEnvironment
+import com.apikeyvault.app.model.KeyValidationStatus
 import com.apikeyvault.app.model.ThemeMode
+import com.apikeyvault.app.network.ApiKeyValidator
+import com.apikeyvault.app.network.HttpProbeRequest
+import com.apikeyvault.app.network.HttpProbeResponse
+import com.apikeyvault.app.network.KeyValidationResult
 import com.apikeyvault.app.ui.vault.PlatformIconResolver
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -126,5 +131,72 @@ class VaultCryptoAndRepositoryTest {
     val reloaded = EncryptedFileVaultRepository(vaultFile, XorTestCipher())
     reloaded.load()
     assertEquals(ThemeMode.DARK, reloaded.state.value.settings.themeMode)
+  }
+
+  @Test
+  fun apiKeyValidator_mapsStatusesAndPlatformsCorrectly() = runTest {
+    val recorded = mutableListOf<HttpProbeRequest>()
+    val validator = ApiKeyValidator { req ->
+      recorded += req
+      when {
+        req.url.contains("api.openai.com") && req.headers["Authorization"] == "Bearer sk-proj-valid" ->
+          HttpProbeResponse(200, """{"data":[]}""")
+        req.url.contains("api.openai.com") ->
+          HttpProbeResponse(401, """{"error":"invalid_api_key"}""")
+        req.url.contains("api.anthropic.com") && req.headers["x-api-key"] == "sk-ant-ok" ->
+          HttpProbeResponse(200, """{"data":[]}""")
+        req.url.contains("generativelanguage.googleapis.com") && req.url.contains("AIzaBad") ->
+          HttpProbeResponse(400, """{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}""")
+        req.url.contains("api.github.com") ->
+          HttpProbeResponse(429, """{"message":"rate limit"}""")
+        else ->
+          HttpProbeResponse(500, "")
+      }
+    }
+
+    val openAiWorking = validator.validate("OpenAI", "sk-proj-valid")
+    assertEquals(KeyValidationStatus.WORKING, openAiWorking.status)
+
+    val openAiInvalid = validator.validate("OpenAI", "sk-proj-bad")
+    assertEquals(KeyValidationStatus.INVALID, openAiInvalid.status)
+
+    val anthropicWorking = validator.validate("Anthropic", "sk-ant-ok")
+    assertEquals(KeyValidationStatus.WORKING, anthropicWorking.status)
+
+    val geminiInvalid = validator.validate("Gemini", "AIzaBadKeyValue123")
+    assertEquals(KeyValidationStatus.INVALID, geminiInvalid.status)
+
+    val githubRateLimited = validator.validate("GitHub", "ghp_ratelimit")
+    assertEquals(KeyValidationStatus.RATE_LIMITED, githubRateLimited.status)
+
+    val unsupported = validator.validate("Internal Custom Tool", "custom_token_without_url")
+    assertEquals(KeyValidationStatus.UNSUPPORTED, unsupported.status)
+    assertEquals(5, recorded.size)
+  }
+
+  @Test
+  fun repository_persistsBatchValidationResultsAcrossReload() = runTest {
+    val vaultFile = File(tempFolder.root, "vault_validation.enc")
+    val repo = EncryptedFileVaultRepository(vaultFile, XorTestCipher())
+    repo.load()
+
+    val k1 = ApiKeyEntry(id = "k1", serviceName = "OpenAI", apiKey = "sk-proj-1234567890")
+    val k2 = ApiKeyEntry(id = "k2", serviceName = "GitHub", apiKey = "ghp_1234567890")
+    repo.upsertEntry(k1)
+    repo.upsertEntry(k2)
+
+    repo.updateValidationResults(
+      mapOf(
+        "k1" to KeyValidationResult(KeyValidationStatus.WORKING, "OpenAI key verified (HTTP 200)", "OpenAI", 1000L),
+        "k2" to KeyValidationResult(KeyValidationStatus.INVALID, "Invalid or revoked GitHub key (HTTP 401)", "GitHub", 2000L),
+      )
+    )
+
+    val reloaded = EncryptedFileVaultRepository(vaultFile, XorTestCipher())
+    reloaded.load()
+    val entries = reloaded.state.value.entries.associateBy { it.id }
+    assertEquals(KeyValidationStatus.WORKING, entries["k1"]?.lastValidationStatus)
+    assertEquals(1000L, entries["k1"]?.lastCheckedAtMillis)
+    assertEquals(KeyValidationStatus.INVALID, entries["k2"]?.lastValidationStatus)
   }
 }

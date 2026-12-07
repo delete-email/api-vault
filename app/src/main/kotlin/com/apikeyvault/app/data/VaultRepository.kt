@@ -7,6 +7,7 @@ import com.apikeyvault.app.model.ApiKeyEntry
 import com.apikeyvault.app.model.EncryptedExportEnvelope
 import com.apikeyvault.app.model.VaultPayload
 import com.apikeyvault.app.model.VaultSettings
+import com.apikeyvault.app.network.KeyValidationResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,7 @@ interface VaultRepository {
   suspend fun deleteEntry(id: String)
   suspend fun togglePin(id: String)
   suspend fun recordCopy(id: String)
+  suspend fun updateValidationResults(results: Map<String, KeyValidationResult>)
   suspend fun setMasterPin(pin: String)
   suspend fun clearMasterPin()
   fun verifyMasterPin(pin: String): Boolean
@@ -114,6 +116,24 @@ class EncryptedFileVaultRepository(
       val now = System.currentTimeMillis()
       payload.copy(entries = payload.entries.map {
         if (it.id == id) it.copy(lastCopiedAtMillis = now) else it
+      })
+    }
+  }
+
+  override suspend fun updateValidationResults(results: Map<String, KeyValidationResult>) {
+    if (results.isEmpty()) return
+    mutatePayload { payload ->
+      payload.copy(entries = payload.entries.map { entry ->
+        val res = results[entry.id]
+        if (res != null) {
+          entry.copy(
+            lastValidationStatus = res.status,
+            lastValidationMessage = res.message,
+            lastCheckedAtMillis = res.checkedAtMillis,
+          )
+        } else {
+          entry
+        }
       })
     }
   }

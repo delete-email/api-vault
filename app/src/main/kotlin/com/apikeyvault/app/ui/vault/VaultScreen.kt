@@ -27,10 +27,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
@@ -75,6 +82,7 @@ import com.apikeyvault.app.R
 import com.apikeyvault.app.crypto.maskApiKey
 import com.apikeyvault.app.model.ApiKeyEntry
 import com.apikeyvault.app.model.KeyEnvironment
+import com.apikeyvault.app.model.KeyValidationStatus
 import com.apikeyvault.app.ui.theme.LiquidGlassCard
 import com.apikeyvault.app.ui.theme.LiquidGlassMeshCanvas
 import com.apikeyvault.app.ui.theme.LiquidGlassWell
@@ -94,6 +102,10 @@ fun VaultHomeScreen(
   onToggleReveal: (String) -> Unit,
   onCopyKey: (ApiKeyEntry) -> Unit,
   onTogglePin: (String) -> Unit,
+  onCheckKey: (ApiKeyEntry) -> Unit = {},
+  onCheckAllKeys: () -> Unit = {},
+  onEditKey: (ApiKeyEntry) -> Unit = {},
+  onDeleteKey: (ApiKeyEntry) -> Unit = {},
   onEntryClick: (ApiKeyEntry) -> Unit,
   onAddClick: () -> Unit,
   onCycleTheme: (currentlyDark: Boolean) -> Unit,
@@ -181,7 +193,8 @@ fun VaultHomeScreen(
                     .navigationBarsPadding(),
                 )
               } else {
-                val topListPadding = if (!uiState.settings.isLockConfigured) 268.dp else 196.dp
+                val baseTopPadding = if (!uiState.settings.isLockConfigured) 268.dp else 196.dp
+                val topListPadding = baseTopPadding + if (uiState.clipboardClearSecondsRemaining != null) 40.dp else 0.dp
                 LazyColumn(
                   modifier = Modifier
                     .fillMaxSize()
@@ -198,10 +211,18 @@ fun VaultHomeScreen(
                     ApiKeyCard(
                       entry = entry,
                       isRevealed = entry.id in uiState.revealedIds,
+                      isChecking = entry.id in uiState.checkingIds,
+                      isCopied = entry.id == uiState.lastCopiedId,
                       onClick = { onEntryClick(entry) },
                       onToggleReveal = { onToggleReveal(entry.id) },
-                      onCopy = { onCopyKey(entry) },
+                      onCopy = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCopyKey(entry)
+                      },
                       onTogglePin = { onTogglePin(entry.id) },
+                      onCheck = { onCheckKey(entry) },
+                      onEdit = { onEditKey(entry) },
+                      onDelete = { onDeleteKey(entry) },
                     )
                   }
                 }
@@ -303,7 +324,14 @@ fun VaultHomeScreen(
                   .horizontalScroll(rememberScrollState())
                   .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
+                if (uiState.entries.isNotEmpty()) {
+                  CheckAllGlassPill(
+                    isCheckingAll = uiState.isCheckingAll,
+                    onClick = onCheckAllKeys,
+                  )
+                }
                 LiquidGlassPillButton(
                   text = "All",
                   highlighted = uiState.selectedEnvironment == null,
@@ -482,6 +510,53 @@ private fun GlassSearchCapsule(
 }
 
 @Composable
+private fun CheckAllGlassPill(
+  isCheckingAll: Boolean,
+  onClick: () -> Unit,
+) {
+  val darkTheme = LocalVaultDarkTheme.current
+  val accentColors = accentGradientColors(darkTheme)
+  val tint = accentColors.first().copy(alpha = if (darkTheme) 0.52f else 0.72f)
+
+  Box(
+    modifier = Modifier
+      .liquidGlassSurface(
+        shape = CircleShape,
+        surfaceTint = tint,
+        lensHeightDp = 16f,
+        lensAmountDp = 16f,
+      )
+      .clickable(enabled = !isCheckingAll, onClick = onClick)
+      .padding(horizontal = 14.dp, vertical = 9.dp),
+    contentAlignment = Alignment.Center,
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      if (isCheckingAll) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          strokeWidth = 2.dp,
+          color = Color.White,
+        )
+      } else {
+        Icon(
+          imageVector = Icons.AutoMirrored.Outlined.FactCheck,
+          contentDescription = null,
+          tint = Color.White,
+          modifier = Modifier.size(16.dp),
+        )
+      }
+      Spacer(modifier = Modifier.width(6.dp))
+      Text(
+        text = if (isCheckingAll) "Checking..." else "Check All",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = Color.White,
+      )
+    }
+  }
+}
+
+@Composable
 private fun LiquidGlassPillButton(
   text: String,
   highlighted: Boolean,
@@ -557,10 +632,15 @@ private fun LiquidGlassFab(onClick: () -> Unit) {
 private fun ApiKeyCard(
   entry: ApiKeyEntry,
   isRevealed: Boolean,
+  isChecking: Boolean,
+  isCopied: Boolean,
   onClick: () -> Unit,
   onToggleReveal: () -> Unit,
   onCopy: () -> Unit,
   onTogglePin: () -> Unit,
+  onCheck: () -> Unit,
+  onEdit: () -> Unit,
+  onDelete: () -> Unit,
 ) {
   LiquidGlassCard(
     shape = RoundedCornerShape(26.dp),
@@ -586,7 +666,7 @@ private fun ApiKeyCard(
         Column(modifier = Modifier.weight(1f)) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
               text = entry.serviceName,
@@ -594,8 +674,15 @@ private fun ApiKeyCard(
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
             )
             EnvironmentBadge(entry.environment)
+            if (isChecking || entry.lastValidationStatus != KeyValidationStatus.UNTESTED) {
+              ValidationStatusBadge(
+                status = entry.lastValidationStatus,
+                isChecking = isChecking,
+              )
+            }
           }
           val subtitle = listOfNotNull(
             entry.label.takeIf { it.isNotBlank() },
@@ -639,26 +726,172 @@ private fun ApiKeyCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
           )
-          IconButton(onClick = onToggleReveal, modifier = Modifier.size(36.dp)) {
+          IconButton(onClick = onToggleReveal, modifier = Modifier.size(38.dp)) {
             Icon(
               imageVector = if (isRevealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
               contentDescription = if (isRevealed) "Hide key" else "Reveal key",
               modifier = Modifier.size(19.dp),
             )
           }
-          IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
+          IconButton(onClick = onCopy, modifier = Modifier.size(38.dp)) {
             Icon(
-              imageVector = Icons.Outlined.ContentCopy,
-              contentDescription = "Copy key",
-              tint = MaterialTheme.colorScheme.primary,
+              imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+              contentDescription = if (isCopied) "Copied" else "Copy key",
+              tint = if (isCopied) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary,
               modifier = Modifier.size(19.dp),
             )
           }
         }
       }
+
+      if (entry.lastValidationMessage.isNotBlank()) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+          text = entry.lastValidationMessage,
+          style = MaterialTheme.typography.labelSmall,
+          color = validationStatusColor(entry.lastValidationStatus),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        CardActionPill(
+          label = if (isChecking) "Checking" else "Check",
+          icon = Icons.AutoMirrored.Outlined.FactCheck,
+          isLoading = isChecking,
+          tint = MaterialTheme.colorScheme.primary,
+          onClick = onCheck,
+          modifier = Modifier.weight(1f),
+        )
+        CardActionPill(
+          label = "Edit",
+          icon = Icons.Outlined.Edit,
+          tint = MaterialTheme.colorScheme.onSurface,
+          onClick = onEdit,
+          modifier = Modifier.weight(1f),
+        )
+        CardActionPill(
+          label = "Delete",
+          icon = Icons.Outlined.Delete,
+          tint = MaterialTheme.colorScheme.error,
+          onClick = onDelete,
+          modifier = Modifier.weight(1f),
+        )
+      }
     }
   }
 }
+
+@Composable
+private fun CardActionPill(
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  tint: Color,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  isLoading: Boolean = false,
+) {
+  Surface(
+    shape = CircleShape,
+    color = tint.copy(alpha = 0.08f),
+    border = androidx.compose.foundation.BorderStroke(0.75.dp, tint.copy(alpha = 0.24f)),
+    modifier = modifier
+      .clip(CircleShape)
+      .clickable(enabled = !isLoading, onClick = onClick),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (isLoading) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          strokeWidth = 1.8.dp,
+          color = tint,
+        )
+      } else {
+        Icon(
+          imageVector = icon,
+          contentDescription = label,
+          tint = tint,
+          modifier = Modifier.size(15.dp),
+        )
+      }
+      Spacer(modifier = Modifier.width(5.dp))
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        color = tint,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+fun ValidationStatusBadge(
+  status: KeyValidationStatus,
+  isChecking: Boolean = false,
+) {
+  val accentColor = if (isChecking) MaterialTheme.colorScheme.primary else validationStatusColor(status)
+  val labelText = if (isChecking) "Checking" else status.label
+  Surface(
+    shape = CircleShape,
+    color = accentColor.copy(alpha = 0.14f),
+    border = androidx.compose.foundation.BorderStroke(0.75.dp, accentColor.copy(alpha = 0.34f)),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+      if (isChecking) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(10.dp),
+          strokeWidth = 1.5.dp,
+          color = accentColor,
+        )
+      } else {
+        val icon = when (status) {
+          KeyValidationStatus.WORKING -> Icons.Outlined.CheckCircle
+          KeyValidationStatus.INVALID, KeyValidationStatus.ERROR -> Icons.Outlined.ErrorOutline
+          KeyValidationStatus.RATE_LIMITED -> Icons.Outlined.HourglassTop
+          KeyValidationStatus.UNSUPPORTED, KeyValidationStatus.UNTESTED -> Icons.AutoMirrored.Outlined.FactCheck
+        }
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = accentColor,
+          modifier = Modifier.size(11.dp),
+        )
+      }
+      Text(
+        text = labelText,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = accentColor,
+      )
+    }
+  }
+}
+
+fun validationStatusColor(status: KeyValidationStatus): Color =
+  when (status) {
+    KeyValidationStatus.WORKING -> Color(0xFF16A34A)
+    KeyValidationStatus.INVALID -> Color(0xFFEF4444)
+    KeyValidationStatus.RATE_LIMITED -> Color(0xFFEA580C)
+    KeyValidationStatus.ERROR -> Color(0xFFDC2626)
+    KeyValidationStatus.UNSUPPORTED, KeyValidationStatus.UNTESTED -> Color(0xFF6B7280)
+  }
 
 @Composable
 fun EnvironmentBadge(environment: KeyEnvironment) {

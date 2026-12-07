@@ -24,9 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -46,6 +48,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -69,6 +72,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -103,7 +107,10 @@ import com.apikeyvault.app.crypto.generateSecureApiToken
 import com.apikeyvault.app.crypto.maskApiKey
 import com.apikeyvault.app.model.ApiKeyEntry
 import com.apikeyvault.app.model.KeyEnvironment
+import com.apikeyvault.app.model.KeyValidationStatus
 import com.apikeyvault.app.model.VaultSettings
+import com.apikeyvault.app.network.KeyValidationResult
+import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
@@ -117,10 +124,14 @@ private fun glassSheetContainerColor(): Color =
 @Composable
 fun AddEditKeySheet(
   existingEntry: ApiKeyEntry?,
+  onValidateKey: suspend (serviceName: String, apiKey: String, endpointOrBaseUrl: String) -> KeyValidationResult = { _, _, _ ->
+    KeyValidationResult(KeyValidationStatus.UNSUPPORTED, "Validation unavailable", "")
+  },
   onDismiss: () -> Unit,
   onSave: (ApiKeyEntry) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val scope = rememberCoroutineScope()
   var serviceName by rememberSaveable { mutableStateOf(existingEntry?.serviceName ?: "") }
   var label by rememberSaveable { mutableStateOf(existingEntry?.label ?: "") }
   var environment by rememberSaveable { mutableStateOf(existingEntry?.environment ?: KeyEnvironment.PRODUCTION) }
@@ -130,6 +141,12 @@ fun AddEditKeySheet(
   var notes by rememberSaveable { mutableStateOf(existingEntry?.notes ?: "") }
   var isPinned by rememberSaveable { mutableStateOf(existingEntry?.isPinned ?: false) }
   var showKey by rememberSaveable { mutableStateOf(existingEntry == null) }
+  var validationStatus by rememberSaveable {
+    mutableStateOf(existingEntry?.lastValidationStatus ?: KeyValidationStatus.UNTESTED)
+  }
+  var validationMessage by rememberSaveable { mutableStateOf(existingEntry?.lastValidationMessage ?: "") }
+  var validatedAtMillis by rememberSaveable { mutableStateOf(existingEntry?.lastCheckedAtMillis) }
+  var isValidating by remember { mutableStateOf(false) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -189,7 +206,12 @@ fun AddEditKeySheet(
 
       OutlinedTextField(
         value = serviceName,
-        onValueChange = { serviceName = it },
+        onValueChange = {
+          serviceName = it
+          validationStatus = KeyValidationStatus.UNTESTED
+          validationMessage = ""
+          validatedAtMillis = null
+        },
         label = { Text("Service / Provider *") },
         placeholder = { Text("e.g. OpenAI, Stripe, GitHub") },
         singleLine = true,
@@ -235,13 +257,23 @@ fun AddEditKeySheet(
 
       OutlinedTextField(
         value = apiKey,
-        onValueChange = { apiKey = it },
+        onValueChange = {
+          apiKey = it
+          validationStatus = KeyValidationStatus.UNTESTED
+          validationMessage = ""
+          validatedAtMillis = null
+        },
         label = { Text("API Key / Secret *") },
         placeholder = { Text("Paste or generate key") },
         visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
           Row {
-            IconButton(onClick = { apiKey = generateSecureApiToken() }) {
+            IconButton(onClick = {
+              apiKey = generateSecureApiToken()
+              validationStatus = KeyValidationStatus.UNTESTED
+              validationMessage = ""
+              validatedAtMillis = null
+            }) {
               Icon(Icons.Outlined.AutoAwesome, contentDescription = "Generate random key")
             }
             IconButton(onClick = { showKey = !showKey }) {
@@ -255,9 +287,64 @@ fun AddEditKeySheet(
         modifier = Modifier.fillMaxWidth(),
       )
 
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        OutlinedButton(
+          onClick = {
+            if (!isValidating && apiKey.isNotBlank()) {
+              isValidating = true
+              scope.launch {
+                val res = onValidateKey(serviceName, apiKey, endpoint)
+                validationStatus = res.status
+                validationMessage = res.message
+                validatedAtMillis = res.checkedAtMillis
+                isValidating = false
+              }
+            }
+          },
+          enabled = apiKey.isNotBlank() && !isValidating,
+          shape = CircleShape,
+        ) {
+          if (isValidating) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+          } else {
+            Icon(Icons.AutoMirrored.Outlined.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+          }
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(if (isValidating) "Checking..." else "Check Key")
+        }
+
+        if (isValidating || validationStatus != KeyValidationStatus.UNTESTED) {
+          ValidationStatusBadge(status = validationStatus, isChecking = isValidating)
+        }
+      }
+
+      if (validationMessage.isNotBlank()) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = validationStatusColor(validationStatus).copy(alpha = 0.12f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = validationMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = validationStatusColor(validationStatus),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          )
+        }
+      }
+
       OutlinedTextField(
         value = endpoint,
-        onValueChange = { endpoint = it },
+        onValueChange = {
+          endpoint = it
+          validationStatus = KeyValidationStatus.UNTESTED
+          validationMessage = ""
+          validatedAtMillis = null
+        },
         label = { Text("Base URL / Endpoint (optional)") },
         placeholder = { Text("https://api.example.com/v1") },
         singleLine = true,
@@ -313,6 +400,9 @@ fun AddEditKeySheet(
                   createdAtMillis = existingEntry?.createdAtMillis ?: System.currentTimeMillis(),
                   updatedAtMillis = System.currentTimeMillis(),
                   lastCopiedAtMillis = existingEntry?.lastCopiedAtMillis,
+                  lastValidationStatus = validationStatus,
+                  lastValidationMessage = validationMessage,
+                  lastCheckedAtMillis = validatedAtMillis,
                 )
               )
             }
@@ -332,11 +422,14 @@ fun AddEditKeySheet(
 fun KeyDetailSheet(
   entry: ApiKeyEntry,
   isRevealed: Boolean,
+  isChecking: Boolean = false,
+  isCopied: Boolean = false,
   onDismiss: () -> Unit,
   onToggleReveal: () -> Unit,
   onCopyKey: () -> Unit,
   onCopyEndpoint: (String) -> Unit,
   onTogglePin: () -> Unit,
+  onCheckKey: () -> Unit = {},
   onEdit: () -> Unit,
   onDeleteConfirmed: () -> Unit,
 ) {
@@ -392,7 +485,10 @@ fun KeyDetailSheet(
         }
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         EnvironmentBadge(entry.environment)
         Surface(
           shape = MaterialTheme.shapes.small,
@@ -402,6 +498,24 @@ fun KeyDetailSheet(
             text = entry.category,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+        if (isChecking || entry.lastValidationStatus != KeyValidationStatus.UNTESTED) {
+          ValidationStatusBadge(status = entry.lastValidationStatus, isChecking = isChecking)
+        }
+      }
+
+      if (entry.lastValidationMessage.isNotBlank()) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = validationStatusColor(entry.lastValidationStatus).copy(alpha = 0.12f),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = entry.lastValidationMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = validationStatusColor(entry.lastValidationStatus),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
           )
         }
       }
@@ -434,13 +548,28 @@ fun KeyDetailSheet(
             }
             Button(onClick = onCopyKey, shape = CircleShape, modifier = Modifier.weight(1f)) {
               Icon(
-                imageVector = Icons.Outlined.ContentCopy,
+                imageVector = if (isCopied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
               )
               Spacer(modifier = Modifier.width(6.dp))
-              Text("Copy")
+              Text(if (isCopied) "Copied" else "Copy")
             }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          OutlinedButton(
+            onClick = onCheckKey,
+            enabled = !isChecking,
+            shape = CircleShape,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            if (isChecking) {
+              CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+              Icon(Icons.AutoMirrored.Outlined.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(if (isChecking) "Checking Key..." else "Check If Key Works")
           }
         }
       }

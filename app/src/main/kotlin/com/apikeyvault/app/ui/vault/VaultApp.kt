@@ -17,7 +17,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +62,7 @@ fun VaultApp(
   var editingEntry by remember { mutableStateOf<ApiKeyEntry?>(null) }
   var selectedDetailEntryId by remember { mutableStateOf<String?>(null) }
   var showSettingsSheet by remember { mutableStateOf(false) }
+  var pendingDeleteEntry by remember { mutableStateOf<ApiKeyEntry?>(null) }
 
   var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
   var pendingImportPassphrase by remember { mutableStateOf<String?>(null) }
@@ -142,7 +149,10 @@ fun VaultApp(
           } else {
             "Copied ${event.label}"
           }
-          snackbarHostState.showSnackbar(msg)
+          scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(msg)
+          }
         }
         VaultEvent.ClearClipboard -> {
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -150,10 +160,16 @@ fun VaultApp(
           } else {
             clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
           }
-          snackbarHostState.showSnackbar("Clipboard cleared")
+          scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar("Clipboard cleared")
+          }
         }
         is VaultEvent.ShowMessage -> {
-          snackbarHostState.showSnackbar(event.message)
+          scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(event.message)
+          }
         }
       }
     }
@@ -186,6 +202,15 @@ fun VaultApp(
         onToggleReveal = viewModel::toggleReveal,
         onCopyKey = viewModel::copyApiKey,
         onTogglePin = viewModel::togglePin,
+        onCheckKey = viewModel::checkEntry,
+        onCheckAllKeys = viewModel::checkAllEntries,
+        onEditKey = { entry ->
+          editingEntry = entry
+          showAddEditSheet = true
+        },
+        onDeleteKey = { entry ->
+          pendingDeleteEntry = entry
+        },
         onEntryClick = { entry -> selectedDetailEntryId = entry.id },
         onAddClick = {
           editingEntry = null
@@ -201,11 +226,14 @@ fun VaultApp(
         KeyDetailSheet(
           entry = detailEntry,
           isRevealed = detailEntry.id in uiState.revealedIds,
+          isChecking = detailEntry.id in uiState.checkingIds,
+          isCopied = detailEntry.id == uiState.lastCopiedId,
           onDismiss = { selectedDetailEntryId = null },
           onToggleReveal = { viewModel.toggleReveal(detailEntry.id) },
           onCopyKey = { viewModel.copyApiKey(detailEntry) },
           onCopyEndpoint = { url -> viewModel.copyPlainValue("Endpoint", url) },
           onTogglePin = { viewModel.togglePin(detailEntry.id) },
+          onCheckKey = { viewModel.checkEntry(detailEntry) },
           onEdit = {
             selectedDetailEntryId = null
             editingEntry = detailEntry
@@ -221,6 +249,7 @@ fun VaultApp(
       if (showAddEditSheet) {
         AddEditKeySheet(
           existingEntry = editingEntry,
+          onValidateKey = viewModel::validateDraftKey,
           onDismiss = {
             showAddEditSheet = false
             editingEntry = null
@@ -229,6 +258,28 @@ fun VaultApp(
             viewModel.saveEntry(entry)
             showAddEditSheet = false
             editingEntry = null
+          },
+        )
+      }
+
+      pendingDeleteEntry?.let { entryToDelete ->
+        AlertDialog(
+          onDismissRequest = { pendingDeleteEntry = null },
+          title = { Text("Delete ${entryToDelete.serviceName}?") },
+          text = { Text("This permanently removes this API key from your encrypted vault.") },
+          confirmButton = {
+            Button(
+              onClick = {
+                viewModel.deleteEntry(entryToDelete.id, entryToDelete.serviceName)
+                pendingDeleteEntry = null
+              },
+              colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            ) {
+              Text("Delete")
+            }
+          },
+          dismissButton = {
+            TextButton(onClick = { pendingDeleteEntry = null }) { Text("Cancel") }
           },
         )
       }
