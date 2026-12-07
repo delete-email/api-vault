@@ -229,12 +229,11 @@ fun VaultHomeScreen(
             }
           }
 
-          // Layer 2: Compact top-only floating glass header + search + chips (never covers body)
+          // Layer 2: Edge-to-edge top glass navbar + search + chips (never covers body)
           Column(
             modifier = Modifier
               .fillMaxWidth()
-              .align(Alignment.TopCenter)
-              .statusBarsPadding(),
+              .align(Alignment.TopCenter),
           ) {
             VaultGlassHeader(
               entryCount = uiState.entries.size,
@@ -362,15 +361,19 @@ private fun VaultGlassHeader(
   val logoRes = if (darkTheme) R.drawable.ic_vault_logo_dark else R.drawable.ic_vault_logo_light
 
   LiquidGlassCard(
-    shape = CircleShape,
-    modifier = Modifier
-      .fillMaxWidth()
-      .padding(horizontal = 16.dp, vertical = 8.dp),
+    shape = RoundedCornerShape(
+      topStart = 0.dp,
+      topEnd = 0.dp,
+      bottomStart = 26.dp,
+      bottomEnd = 26.dp,
+    ),
+    modifier = Modifier.fillMaxWidth(),
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+        .statusBarsPadding()
+        .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Image(
