@@ -1,0 +1,289 @@
+package com.apikeyvault.app.ui.vault
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.apikeyvault.app.crypto.AndroidKeystoreVaultCipher
+import com.apikeyvault.app.data.EncryptedFileVaultRepository
+import com.apikeyvault.app.data.VaultRepository
+import com.apikeyvault.app.data.VaultState
+import com.apikeyvault.app.model.ApiKeyEntry
+import com.apikeyvault.app.model.KeyEnvironment
+import com.apikeyvault.app.model.ThemeMode
+import com.apikeyvault.app.model.VaultSettings
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+
+data class VaultUiState(
+  val isLoaded: Boolean = false,
+  val isLocked: Boolean = false,
+  val unlockError: String? = null,
+  val entries: List<ApiKeyEntry> = emptyList(),
+  val filteredEntries: List<ApiKeyEntry> = emptyList(),
+  val searchQuery: String = "",
+  val selectedEnvironment: KeyEnvironment? = null,
+  val selectedCategory: String? = null,
+  val revealedIds: Set<String> = emptySet(),
+  val settings: VaultSettings = VaultSettings(),
+  val clipboardClearSecondsRemaining: Int? = null,
+)
+
+sealed interface VaultEvent {
+  data class CopyToClipboard(val label: String, val value: String, val autoClearSeconds: Int) : VaultEvent
+  data object ClearClipboard : VaultEvent
+  data class ShowMessage(val message: String) : VaultEvent
+}
+
+private data class VaultFilterState(
+  val isLocked: Boolean = false,
+  val lockInitialized: Boolean = false,
+  val unlockError: String? = null,
+  val searchQuery: String = "",
+  val selectedEnvironment: KeyEnvironment? = null,
+  val selectedCategory: String? = null,
+  val revealedIds: Set<String> = emptySet(),
+  val clipboardClearSecondsRemaining: Int? = null,
+)
+
+class VaultViewModel(
+  private val repository: VaultRepository,
+) : ViewModel() {
+
+  private val filterState = MutableStateFlow(VaultFilterState())
+  private val _events = MutableSharedFlow<VaultEvent>()
+  val events: SharedFlow<VaultEvent> = _events.asSharedFlow()
+
+  private var clipboardTimerJob: Job? = null
+
+  val uiState: StateFlow<VaultUiState> =
+    combine(repository.state, filterState) { repoState: VaultState, filters: VaultFilterState ->
+      val shouldLockInitial =
+        repoState.isLoaded && !filters.lockInitialized && repoState.settings.isLockConfigured
+      val effectiveLocked = if (shouldLockInitial) true else filters.isLocked
+
+      val filtered = repoState.entries.filter { entry ->
+        val matchesEnv = filters.selectedEnvironment == null || entry.environment == filters.selectedEnvironment
+        val matchesCat = filters.selectedCategory == null || entry.category == filters.selectedCategory
+        val q = filters.searchQuery.trim()
+        val matchesQuery = q.isEmpty() ||
+          entry.serviceName.contains(q, ignoreCase = true) ||
+          entry.label.contains(q, ignoreCase = true) ||
+          entry.category.contains(q, ignoreCase = true) ||
+          entry.notes.contains(q, ignoreCase = true)
+        matchesEnv && matchesCat && matchesQuery
+      }
+
+      VaultUiState(
+        isLoaded = repoState.isLoaded,
+        isLocked = effectiveLocked,
+        unlockError = filters.unlockError,
+        entries = repoState.entries,
+        filteredEntries = filtered,
+        searchQuery = filters.searchQuery,
+        selectedEnvironment = filters.selectedEnvironment,
+        selectedCategory = filters.selectedCategory,
+        revealedIds = if (effectiveLocked) emptySet() else filters.revealedIds,
+        settings = repoState.settings,
+        clipboardClearSecondsRemaining = filters.clipboardClearSecondsRemaining,
+      )
+    }.stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(5_000),
+      initialValue = VaultUiState(),
+    )
+
+  init {
+    viewModelScope.launch {
+      repository.load()
+      val configured = repository.state.value.settings.isLockConfigured
+      filterState.update {
+        it.copy(
+          lockInitialized = true,
+          isLocked = configured,
+        )
+      }
+    }
+  }
+
+  fun onSearchQueryChange(query: String) {
+    filterState.update { it.copy(searchQuery = query) }
+  }
+
+  fun onEnvironmentSelected(env: KeyEnvironment?) {
+    filterState.update { it.copy(selectedEnvironment = if (it.selectedEnvironment == env) null else env) }
+  }
+
+  fun onCategorySelected(category: String?) {
+    filterState.update { it.copy(selectedCategory = if (it.selectedCategory == category) null else category) }
+  }
+
+  fun toggleReveal(entryId: String) {
+    filterState.update { state ->
+      val next = if (entryId in state.revealedIds) state.revealedIds - entryId else state.revealedIds + entryId
+      state.copy(revealedIds = next)
+    }
+  }
+
+  fun copyApiKey(entry: ApiKeyEntry) {
+    val clearSeconds = repository.state.value.settings.autoClearClipboardSeconds
+    viewModelScope.launch {
+      repository.recordCopy(entry.id)
+      _events.emit(VaultEvent.CopyToClipboard(entry.serviceName, entry.apiKey, clearSeconds))
+      startClipboardAutoClear(clearSeconds)
+    }
+  }
+
+  fun copyPlainValue(label: String, value: String) {
+    viewModelScope.launch {
+      _events.emit(VaultEvent.CopyToClipboard(label, value, 0))
+    }
+  }
+
+  private fun startClipboardAutoClear(seconds: Int) {
+    clipboardTimerJob?.cancel()
+    if (seconds <= 0) {
+      filterState.update { it.copy(clipboardClearSecondsRemaining = null) }
+      return
+    }
+    clipboardTimerJob = viewModelScope.launch {
+      for (remaining in seconds downTo 1) {
+        filterState.update { it.copy(clipboardClearSecondsRemaining = remaining) }
+        delay(1_000)
+      }
+      filterState.update { it.copy(clipboardClearSecondsRemaining = null) }
+      _events.emit(VaultEvent.ClearClipboard)
+    }
+  }
+
+  fun saveEntry(entry: ApiKeyEntry) {
+    viewModelScope.launch {
+      repository.upsertEntry(entry)
+      _events.emit(VaultEvent.ShowMessage("Saved ${entry.serviceName}"))
+    }
+  }
+
+  fun deleteEntry(id: String, serviceName: String) {
+    viewModelScope.launch {
+      repository.deleteEntry(id)
+      filterState.update { it.copy(revealedIds = it.revealedIds - id) }
+      _events.emit(VaultEvent.ShowMessage("Deleted $serviceName"))
+    }
+  }
+
+  fun togglePin(id: String) {
+    viewModelScope.launch {
+      repository.togglePin(id)
+    }
+  }
+
+  fun unlockWithPin(pin: String) {
+    if (repository.verifyMasterPin(pin)) {
+      filterState.update { it.copy(isLocked = false, unlockError = null) }
+    } else {
+      filterState.update { it.copy(unlockError = "Incorrect PIN. Try again.") }
+    }
+  }
+
+  fun unlockWithBiometricSuccess() {
+    filterState.update { it.copy(isLocked = false, unlockError = null) }
+  }
+
+  fun clearUnlockError() {
+    filterState.update { it.copy(unlockError = null) }
+  }
+
+  fun lockVault() {
+    if (repository.state.value.settings.isLockConfigured) {
+      filterState.update { it.copy(isLocked = true, revealedIds = emptySet(), unlockError = null) }
+    }
+  }
+
+  fun onAppBackgrounded() {
+    val settings = repository.state.value.settings
+    if (settings.isLockConfigured && settings.lockOnBackground) {
+      lockVault()
+    }
+  }
+
+  fun setMasterPin(pin: String) {
+    viewModelScope.launch {
+      repository.setMasterPin(pin)
+      filterState.update { it.copy(lockInitialized = true, isLocked = false) }
+      _events.emit(VaultEvent.ShowMessage("Master PIN enabled"))
+    }
+  }
+
+  fun removeMasterPin() {
+    viewModelScope.launch {
+      repository.clearMasterPin()
+      filterState.update { it.copy(isLocked = false, unlockError = null) }
+      _events.emit(VaultEvent.ShowMessage("Master lock disabled"))
+    }
+  }
+
+  fun updateSettings(transform: (VaultSettings) -> VaultSettings) {
+    viewModelScope.launch {
+      repository.updateSettings(transform)
+    }
+  }
+
+  fun setThemeMode(mode: ThemeMode) {
+    updateSettings { it.copy(themeMode = mode) }
+  }
+
+  fun toggleDarkLightTheme(currentlyDark: Boolean) {
+    setThemeMode(if (currentlyDark) ThemeMode.LIGHT else ThemeMode.DARK)
+  }
+
+  suspend fun exportEncryptedBackup(passphrase: String): Result<String> {
+    val chars = passphrase.toCharArray()
+    return try {
+      repository.exportEncryptedBackup(chars)
+    } finally {
+      chars.fill('\u0000')
+    }
+  }
+
+  suspend fun importEncryptedBackup(
+    envelopeJson: String,
+    passphrase: String,
+    mergeWithExisting: Boolean,
+  ): Result<Int> {
+    val chars = passphrase.toCharArray()
+    return try {
+      repository.importEncryptedBackup(envelopeJson, chars, mergeWithExisting)
+    } finally {
+      chars.fill('\u0000')
+    }
+  }
+
+  fun notifyMessage(message: String) {
+    viewModelScope.launch {
+      _events.emit(VaultEvent.ShowMessage(message))
+    }
+  }
+
+  class Factory(private val context: Context) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+      val appContext = context.applicationContext
+      val repository = EncryptedFileVaultRepository(
+        vaultFile = File(appContext.filesDir, "vault.enc"),
+        cipher = AndroidKeystoreVaultCipher(),
+      )
+      return VaultViewModel(repository) as T
+    }
+  }
+}

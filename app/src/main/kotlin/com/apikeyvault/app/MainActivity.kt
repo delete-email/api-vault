@@ -1,0 +1,119 @@
+package com.apikeyvault.app
+
+import android.graphics.Color
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apikeyvault.app.ui.theme.APIKeyVaultTheme
+import com.apikeyvault.app.ui.theme.resolveDarkTheme
+import com.apikeyvault.app.ui.vault.VaultApp
+import com.apikeyvault.app.ui.vault.VaultViewModel
+
+class MainActivity : FragmentActivity() {
+
+  private val viewModel: VaultViewModel by viewModels {
+    VaultViewModel.Factory(applicationContext)
+  }
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    enableEdgeToEdge()
+
+    lifecycle.addObserver(
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_STOP && !isChangingConfigurations) {
+          viewModel.onAppBackgrounded()
+        }
+      }
+    )
+
+    val biometricAvailable = canUseBiometrics()
+
+    setContent {
+      val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+      val isDark = resolveDarkTheme(uiState.settings.themeMode)
+
+      LaunchedEffect(isDark) {
+        val barStyle = if (isDark) {
+          SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+          SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+      }
+
+      APIKeyVaultTheme(darkTheme = isDark) {
+        Surface(
+          modifier = Modifier.fillMaxSize(),
+          color = MaterialTheme.colorScheme.background,
+        ) {
+          VaultApp(
+            viewModel = viewModel,
+            biometricAvailable = biometricAvailable,
+            onRequestBiometricUnlock = ::promptBiometricUnlock,
+            onBlockScreenshotsChanged = ::applyScreenshotProtection,
+          )
+        }
+      }
+    }
+  }
+
+  private fun applyScreenshotProtection(block: Boolean) {
+    if (block) {
+      window.setFlags(
+        WindowManager.LayoutParams.FLAG_SECURE,
+        WindowManager.LayoutParams.FLAG_SECURE,
+      )
+    } else {
+      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+  }
+
+  private fun canUseBiometrics(): Boolean {
+    val manager = BiometricManager.from(this)
+    val result = manager.canAuthenticate(
+      BiometricManager.Authenticators.BIOMETRIC_STRONG or
+        BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    )
+    return result == BiometricManager.BIOMETRIC_SUCCESS
+  }
+
+  private fun promptBiometricUnlock(onSuccess: () -> Unit) {
+    val executor = ContextCompat.getMainExecutor(this)
+    val prompt = BiometricPrompt(
+      this,
+      executor,
+      object : BiometricPrompt.AuthenticationCallback() {
+        override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+          super.onAuthenticationSucceeded(result)
+          onSuccess()
+        }
+      },
+    )
+    val promptInfo = BiometricPrompt.PromptInfo.Builder()
+      .setTitle("Unlock API Vault")
+      .setSubtitle("Verify your identity to continue")
+      .setAllowedAuthenticators(
+        BiometricManager.Authenticators.BIOMETRIC_STRONG or
+          BiometricManager.Authenticators.DEVICE_CREDENTIAL
+      )
+      .build()
+    prompt.authenticate(promptInfo)
+  }
+}
