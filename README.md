@@ -15,7 +15,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-2026.03.01-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Release APK](https://img.shields.io/github/v/release/vjxkulhari/api-vault?style=flat-square&label=GitHub%20Release&color=16A34A)](https://github.com/vjxkulhari/api-vault/releases/latest)
-[![License](https://img.shields.io/badge/license-All%20Rights%20Reserved%20(No%20LICENSE%20file)-6B7280?style=flat-square)](#21-license)
+[![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 
 API Vault stores developer API keys, tokens, and service endpoints in an encrypted local vault (`vault.enc`) protected by Android Keystore AES-256-GCM, optional Master PIN / Biometric authentication, and passphrase-encrypted portable backups.
 
@@ -428,7 +428,7 @@ Please **do not** report security vulnerabilities through public GitHub Issues. 
 
 ## 21. License
 
-No `LICENSE` file is currently present in this repository. Until an open-source license is explicitly added by the repository owner, standard copyright applies and all rights are reserved.
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
 
 ---
 
